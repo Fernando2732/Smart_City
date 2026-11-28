@@ -24,7 +24,10 @@ Os dados da API são gravados primeiro no Atlas. O pipeline recupera exatamente 
 - `src/load.py`: carrega dados brutos no Atlas e dados tratados no NeonDB;
 - `orchestration_prefect.py`: define as quatro tasks e o flow sequencial do Prefect;
 - `run_etl.py`: ponto de entrada que chama o flow;
-- `dashboard/app.py`: lê os dados tratados do Neon e apresenta filtros, gráfico e indicador.
+- `dashboard/app.py`: lê os dados tratados do Neon e apresenta filtros, gráfico e indicador;
+- `servidor.py`: expõe os dados tratados no Neon como ferramentas MCP;
+- `src/banco.py` e `src/assistente.py`: implementam as consultas ao Neon e a integração com o modelo;
+- `cliente_teste.py`: conecta ao servidor MCP pelo terminal para testar as ferramentas.
 
 As cidades cadastradas são `recife`, `sao_paulo`, `rio_de_janeiro` e `brasilia`. O exemplo executado usa Recife, de 1 a 7 de janeiro de 2024, totalizando 168 medições horárias.
 
@@ -216,6 +219,46 @@ Abra o endereço local mostrado no terminal. O dashboard apresenta:
 
 As consultas ficam em cache por até 10 minutos. Se rodar o pipeline novamente e quiser ver imediatamente a atualização, interrompa o Streamlit com `Ctrl+C` e execute o comando novamente. Quando todas as temperaturas do período forem ausentes, o indicador mostra `Sem dados`.
 
+## Aula 10 — Servidor MCP
+
+O servidor usa a mesma `NEON_DATABASE_URL` do ETL e do dashboard. Instale as dependências atualizadas com `python -m pip install -r requirements.txt` no ambiente virtual ativo.
+
+As ferramentas de consulta ao Neon funcionam com a conexão já configurada. Para fazer perguntas em português com `perguntar_ao_banco`, acrescente estas variáveis ao `.env`:
+
+```env
+GPT=
+MODELO=gpt-6-luna
+OPENAI_BASE_URL=
+```
+
+Preencha `GPT` com sua chave de API. `OPENAI_API_KEY` também é aceita. `MODELO` usa `gpt-6-luna` por padrão quando omitida ou vazia. Com outro provedor compatível com a API OpenAI, preencha `OPENAI_BASE_URL` com a URL base indicada por ele e use em `MODELO` o identificador de um modelo disponível nesse serviço. Ao responder uma pergunta, o servidor envia ao provedor o esquema das tabelas e as linhas retornadas pela consulta.
+
+| Ferramenta | Resultado |
+| --- | --- |
+| `listar_tabelas()` | Nomes das tabelas no schema `public`. |
+| `descrever_tabela(tabela)` | Nomes e tipos das colunas da tabela. |
+| `contar_linhas(tabela)` | Total de linhas da tabela, como inteiro. Passe o nome simples, por exemplo `historico_clima`. |
+| `executar_select(sql)` | Até 10 linhas de um único `SELECT`, com suporte a `WITH`. |
+| `perguntar_ao_banco(pergunta)` | SQL gerado, até 10 linhas e uma resposta em português. |
+
+`BancoComLimite` herda de `BancoNeon` e limita a 10 linhas o retorno de `consultar`. As consultas usam transações de somente leitura. O limite não altera o resultado de agregações como `COUNT(*)` e `AVG(temperatura)`.
+
+Para listar as ferramentas, mostrar as tabelas e contar as linhas de `historico_clima`, execute na raiz do projeto:
+
+```powershell
+python cliente_teste.py
+```
+
+Com uma chave configurada, teste a pergunta “Qual é a temperatura média registrada por cidade?”. O cliente mostra o SQL gerado e a resposta.
+
+Para conectar um cliente MCP, configure como comando o executável Python do ambiente virtual e passe o caminho absoluto de `servidor.py` como argumento. O processo usa o transporte `stdio`. Para testar interativamente com o MCP Inspector, com Node.js e `npx` disponíveis, execute:
+
+```powershell
+fastmcp dev inspector servidor.py
+```
+
+No Inspector, use `contar_linhas` com `historico_clima` e `executar_select` com `SELECT * FROM public.historico_clima ORDER BY id`.
+
 ## Critérios atendidos
 
 - API pública relacionada a Smart Cities;
@@ -250,3 +293,4 @@ As consultas ficam em cache por até 10 minutos. Se rodar o pipeline novamente e
 - [Pandas](https://pandas.pydata.org/docs/)
 - [Prefect: tasks](https://docs.prefect.io/v3/concepts/tasks)
 - [Prefect: retries](https://docs.prefect.io/v3/how-to-guides/workflows/retries)
+- [FastMCP: comandos de execução e inspeção](https://gofastmcp.com/docs/cli/overview)

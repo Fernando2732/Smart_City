@@ -11,3 +11,6 @@ load_dotenv(arquivo_env)
 
 MONGODB_URI = os.getenv("MONGODB_URI")
 NEON_DATABASE_URL = os.getenv("NEON_DATABASE_URL") or os.getenv("DATABASE_URL")
+GPT = os.getenv("GPT") or os.getenv("OPENAI_API_KEY")
+MODELO = (os.getenv("MODELO") or "").strip() or "gpt-6-luna"
+OPENAI_BASE_URL = (os.getenv("OPENAI_BASE_URL") or "").strip() or "https://api.openai.com/v1"

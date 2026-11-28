@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import datetime, timezone
+from functools import cached_property
 from typing import Any
 
 import pandas as pd
@@ -8,22 +9,22 @@ import psycopg
 from bson import ObjectId
 from psycopg import sql
 from pymongo import MongoClient
-from pymongo.server_api import ServerApi
 
 from src import config
+from src.atlas import conectar_atlas
 
 
 class Load:
     def __init__(self) -> None:
-        mongo_uri = config.MONGODB_URI
-        if not mongo_uri:
-            raise RuntimeError("Defina MONGODB_URI no arquivo .env.")
-
         self.neon_url = config.NEON_DATABASE_URL
-        self.client = MongoClient(mongo_uri, server_api=ServerApi("1"))
+
+    @cached_property
+    def client(self) -> MongoClient:
+        return conectar_atlas()
 
     def close(self) -> None:
-        self.client.close()
+        if "client" in self.__dict__:
+            self.client.close()
 
     def load_json(self, nome_arquivo: str, data: dict[str, Any]) -> None:
         os.makedirs("jsons", exist_ok=True)

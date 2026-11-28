@@ -3,8 +3,25 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
+from src.extract import Extract
 from src.load import Load
 from src.transform import Transform
+
+
+class ExtractTest(unittest.TestCase):
+    def test_consulta_open_meteo_sem_conectar_ao_atlas(self) -> None:
+        with (
+            patch("src.extract.conectar_atlas") as conectar_atlas,
+            patch("src.extract.requests.get") as get,
+        ):
+            extrator = Extract()
+            try:
+                dados = extrator.clima("recife", "2024-01-01", "2024-01-07")
+            finally:
+                extrator.close()
+
+        self.assertIs(dados, get.return_value.json.return_value)
+        conectar_atlas.assert_not_called()
 
 
 class TransformTest(unittest.TestCase):
@@ -34,8 +51,7 @@ class TransformTest(unittest.TestCase):
 
 class LoadNeonTest(unittest.TestCase):
     def test_cria_tabela_e_envia_registros(self) -> None:
-        loader = Load.__new__(Load)
-        loader.neon_url = "postgresql://teste:teste@localhost/teste"
+        neon_url = "postgresql://teste:teste@localhost/teste"
         df = pd.DataFrame(
             {
                 "data_hora": pd.to_datetime(["2024-01-01T00:00"]),
@@ -47,10 +63,19 @@ class LoadNeonTest(unittest.TestCase):
 
         conexao = MagicMock()
         cursor = conexao.__enter__.return_value.cursor.return_value.__enter__.return_value
-        with patch("src.load.psycopg.connect", return_value=conexao) as conectar:
-            loader.load_neon(df, cidade="recife")
+        with (
+            patch("src.config.NEON_DATABASE_URL", neon_url),
+            patch("src.load.conectar_atlas") as conectar_atlas,
+            patch("src.load.psycopg.connect", return_value=conexao) as conectar,
+        ):
+            loader = Load()
+            try:
+                loader.load_neon(df, cidade="recife")
+            finally:
+                loader.close()
 
-        conectar.assert_called_once_with(loader.neon_url)
+        conectar_atlas.assert_not_called()
+        conectar.assert_called_once_with(neon_url)
         cursor.execute.assert_called_once()
         cursor.executemany.assert_called_once()
         registros = cursor.executemany.call_args.args[1]

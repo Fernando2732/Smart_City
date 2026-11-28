@@ -1,11 +1,11 @@
+from functools import cached_property
 from typing import Any
 
 import requests
 from bson import ObjectId
 from pymongo import MongoClient
-from pymongo.server_api import ServerApi
 
-from src import config
+from src.atlas import conectar_atlas
 
 
 class Extract:
@@ -21,14 +21,13 @@ class Extract:
         self.hourly_variables = "temperature_2m,relative_humidity_2m,rain"
         self.timezone = "America/Sao_Paulo"
 
-        mongo_uri = config.MONGODB_URI
-        if not mongo_uri:
-            raise RuntimeError("Defina MONGODB_URI no arquivo .env.")
-
-        self.client = MongoClient(mongo_uri, server_api=ServerApi("1"))
+    @cached_property
+    def client(self) -> MongoClient:
+        return conectar_atlas()
 
     def close(self) -> None:
-        self.client.close()
+        if "client" in self.__dict__:
+            self.client.close()
 
     def clima(self, cidade: str, data_inicio: str, data_fim: str) -> dict[str, Any]:
         cidade_formatada = cidade.lower().replace(" ", "_")

@@ -5,3 +5,5 @@ pandas
 psycopg[binary]
 prefect>=3,<4
 streamlit
+fastmcp>=2.14,<4
+openai>=1,<3
