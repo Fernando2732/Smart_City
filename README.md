@@ -294,3 +294,7 @@ No Inspector, use `contar_linhas` com `historico_clima` e `executar_select` com 
 - [Prefect: tasks](https://docs.prefect.io/v3/concepts/tasks)
 - [Prefect: retries](https://docs.prefect.io/v3/how-to-guides/workflows/retries)
 - [FastMCP: comandos de execução e inspeção](https://gofastmcp.com/docs/cli/overview)
+
+## Previsão para o Balaio
+
+[Configuração, agendamento e auditoria dos lotes](docs/previsao-balaio.md)
