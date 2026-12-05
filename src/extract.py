@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from functools import cached_property
 from typing import Any
 
@@ -5,7 +6,8 @@ import requests
 from bson import ObjectId
 from pymongo import MongoClient
 
-from src.atlas import conectar_atlas
+from src.atlas import colecao_previsao, conectar_atlas, conectar_atlas_previsao
+from src.previsao import ENDPOINT, FONTE, UNIDADES, Ponto
 
 
 class Extract:
@@ -73,3 +75,35 @@ class Extract:
         documentos = list(self.client[db_name][collection_name].find())
         print(f"Dados lidos da coleção '{collection_name}'.")
         return documentos
+
+    def previsao(self, ponto: Ponto, horizonte_dias: int) -> dict[str, Any]:
+        inicio = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        fim = inicio + timedelta(days=horizonte_dias)
+        params = {
+            "latitude": ponto.latitude,
+            "longitude": ponto.longitude,
+            "hourly": ",".join(UNIDADES),
+            "timezone": "GMT",
+            "timeformat": "unixtime",
+            "temperature_unit": "celsius",
+            "precipitation_unit": "mm",
+            "start_hour": inicio.strftime("%Y-%m-%dT%H:%M"),
+            "end_hour": fim.strftime("%Y-%m-%dT%H:%M"),
+        }
+        resposta = requests.get(ENDPOINT, params=params, timeout=30)
+        resposta.raise_for_status()
+        return {
+            "endpoint": ENDPOINT,
+            "parametros": params,
+            "coletado_em": datetime.now(timezone.utc),
+            "inicio_previsto": inicio,
+            "horizonte_dias": horizonte_dias,
+            "resposta": resposta.json(),
+        }
+
+    def ler_lote_previsao(self, lote: str, ponto: Ponto) -> dict[str, Any]:
+        with conectar_atlas_previsao() as cliente:
+            documento = colecao_previsao(cliente).find_one({"_id": lote})
+        if documento is None or documento["ponto"]["id"] != ponto.id or documento["fonte"] != FONTE:
+            raise LookupError("Lote bruto não encontrado para o ponto solicitado.")
+        return documento
