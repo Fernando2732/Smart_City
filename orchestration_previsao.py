@@ -5,16 +5,18 @@ from prefect import flow, get_run_logger, task
 from prefect.runtime import flow_run
 from prefect.schedules import Cron
 
-from src import previsao
+from src.extract import Extract
+from src.load import Load
+from src.previsao import PONTOS, UNIDADES, janela_agendada
+from src.transform import LoteInvalido, Transform
 
 
 @task(retries=3, retry_delay_seconds=10, persist_result=False)
 def gravar_bronze(ponto_id: str, janela: datetime, horizonte_dias: int) -> str:
     try:
-        with previsao.conectar_bronze() as cliente:
-            return previsao.obter_ou_coletar(
-                previsao.colecao_bronze(cliente), previsao.PONTOS[ponto_id], janela, horizonte_dias,
-            )
+        ponto = PONTOS[ponto_id]
+        extrator = Extract()
+        return Load().load_previsao_mongo(ponto, janela, lambda: extrator.previsao(ponto, horizonte_dias))
     except Exception as erro:
         raise RuntimeError(f"Falha de coleta/bronze para {ponto_id}: {type(erro).__name__}") from None
 
@@ -23,29 +25,27 @@ def gravar_bronze(ponto_id: str, janela: datetime, horizonte_dias: int) -> str:
 def transformar_bronze(ponto_id: str, lote: str):
     logger = get_run_logger()
     try:
-        with previsao.conectar_bronze() as cliente:
-            documento = previsao.ler_lote(
-                previsao.colecao_bronze(cliente), lote, previsao.PONTOS[ponto_id],
-            )
+        documento = Extract().ler_lote_previsao(lote, PONTOS[ponto_id])
     except Exception as erro:
         raise RuntimeError(f"Falha de leitura bronze para {lote}: {type(erro).__name__}") from None
 
     try:
-        quadro = previsao.transformar(documento)
+        quadro = Transform().transform_previsao(documento)
     except (KeyError, ValueError, TypeError, OverflowError) as erro:
-        motivo = str(erro) if isinstance(erro, previsao.LoteInvalido) else type(erro).__name__
+        motivo = str(erro) if isinstance(erro, LoteInvalido) else type(erro).__name__
         logger.error("ponto=%s lote=%s falhas_validacao=1 motivo=%s", ponto_id, lote, motivo)
         raise ValueError("O lote bruto falhou na validação.") from None
     logger.info("ponto=%s lote=%s linhas=%s ausencias=%s falhas_validacao=0",
-                ponto_id, lote, len(quadro), quadro[list(previsao.UNIDADES)].isna().sum().to_dict())
+                ponto_id, lote, len(quadro), quadro[list(UNIDADES)].isna().sum().to_dict())
     return documento, quadro
 
 
 @task(retries=3, retry_delay_seconds=10, persist_result=False)
 def publicar_prata(documento, quadro) -> None:
     try:
-        with previsao.conectar_prata() as conexao:
-            previsao.publicar(conexao, documento, quadro)
+        loader = Load()
+        with loader.conectar_previsao_neon() as conexao:
+            loader.load_previsao_neon(conexao, documento, quadro)
     except Exception as erro:
         raise RuntimeError(f"Falha de publicação: {type(erro).__name__}") from None
 
@@ -55,13 +55,13 @@ def previsao_flow(
     ponto_id: str = "recife-pe", horizonte_dias: int = 7,
     janela: datetime | None = None, lote: str | None = None,
 ) -> None:
-    if ponto_id not in previsao.PONTOS or not 1 <= horizonte_dias <= 15:
+    if ponto_id not in PONTOS or not 1 <= horizonte_dias <= 15:
         raise ValueError("Informe um ponto cadastrado e horizonte de 1 a 15 dias.")
     if janela is not None and lote is not None:
         raise ValueError("Informe somente janela ou lote.")
     if lote is None:
         instante = janela or flow_run.scheduled_start_time or datetime.now(timezone.utc)
-        lote = gravar_bronze(ponto_id, previsao.janela_agendada(instante), horizonte_dias)
+        lote = gravar_bronze(ponto_id, janela_agendada(instante), horizonte_dias)
     documento, quadro = transformar_bronze(ponto_id, lote)
     publicar_prata(documento, quadro)
     get_run_logger().info("ponto=%s lote=%s linhas=%s publicação concluída", ponto_id, lote, len(quadro))
@@ -79,8 +79,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.instalar_esquema:
         try:
-            with previsao.conectar_prata() as conexao:
-                previsao.instalar_esquema(conexao)
+            loader = Load()
+            with loader.conectar_previsao_neon() as conexao:
+                loader.instalar_esquema_previsao(conexao)
         except Exception as erro:
             raise SystemExit(f"Falha ao instalar esquema: {type(erro).__name__}") from None
     elif args.serve:

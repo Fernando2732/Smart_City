@@ -1,17 +1,22 @@
 import json
 import os
+from collections.abc import Callable
+from dataclasses import asdict
 from datetime import datetime, timezone
 from functools import cached_property
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import psycopg
 from bson import ObjectId
 from psycopg import sql
-from pymongo import MongoClient
+from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from src import config
-from src.atlas import conectar_atlas
+from src.atlas import colecao_previsao, conectar_atlas, conectar_atlas_previsao
+from src.previsao import FONTE, PONTOS, Ponto, janela_agendada
 
 
 class Load:
@@ -109,3 +114,67 @@ class Load:
             f"{len(registros)} registros carregados no NeonDB "
             f"(tabela '{nome_tabela}')."
         )
+
+    def load_previsao_mongo(
+        self, ponto: Ponto, janela: datetime, coletar: Callable[[], dict[str, Any]],
+    ) -> str:
+        """Grava a coleta bruta uma vez por janela UTC."""
+        lote = f"{ponto.id}:open-meteo:{janela:%Y%m%dT%H}Z"
+        with conectar_atlas_previsao() as cliente:
+            colecao = colecao_previsao(cliente)
+            filtro = {"_id": lote}
+            if colecao.find_one(filtro, {"_id": 1}) is None:
+                if janela != janela_agendada(datetime.now(timezone.utc)):
+                    raise LookupError("Lote bruto ausente para a janela solicitada.")
+                documento = coletar() | {
+                    "fonte": FONTE, "ponto": asdict(ponto), "janela": janela,
+                }
+                try:
+                    colecao.find_one_and_update(
+                        filtro, {"$setOnInsert": documento}, upsert=True,
+                        return_document=ReturnDocument.AFTER, projection={"_id": 1},
+                    )
+                except DuplicateKeyError:
+                    if colecao.find_one(filtro, {"_id": 1}) is None:
+                        raise
+        return lote
+
+    def conectar_previsao_neon(self) -> psycopg.Connection:
+        if not config.PREVISAO_NEON_WRITE_URL:
+            raise RuntimeError("Defina PREVISAO_NEON_WRITE_URL para o banco Neon da disciplina.")
+        return psycopg.connect(config.PREVISAO_NEON_WRITE_URL, connect_timeout=10)
+
+    def load_previsao_neon(
+        self, conexao: psycopg.Connection, documento: dict, quadro: pd.DataFrame,
+    ) -> None:
+        lote = documento["_id"]
+        ponto = documento["ponto"]["id"]
+        with conexao.transaction(), conexao.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO previsao.lote (id, ponto_id, fonte, janela, coletado_em)
+                   VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING RETURNING id""",
+                (lote, ponto, documento["fonte"], documento["janela"], documento["coletado_em"]),
+            )
+            if cursor.fetchone() is None:
+                return
+            cursor.executemany(
+                """INSERT INTO previsao.hora
+                   (lote_id, ponto_id, instante, temperatura_c, precipitacao_mm, probabilidade_pct)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                [
+                    (lote, ponto, instante.to_pydatetime(),
+                     *(None if pd.isna(v) else float(v) for v in valores))
+                    for instante, *valores in quadro.itertuples(index=False, name=None)
+                ],
+            )
+
+    def instalar_esquema_previsao(self, conexao: psycopg.Connection) -> None:
+        esquema = Path(__file__).resolve().parents[1] / "sql" / "previsao_v1.sql"
+        with conexao.transaction(), conexao.cursor() as cursor:
+            cursor.execute(esquema.read_text(encoding="utf-8"))
+            cursor.executemany(
+                """INSERT INTO previsao.ponto (id, municipio, uf, latitude, longitude, fuso, raio_km)
+                   VALUES (%(id)s, %(municipio)s, %(uf)s, %(latitude)s, %(longitude)s, %(fuso)s, %(raio_km)s)
+                   ON CONFLICT (id) DO NOTHING""",
+                [asdict(ponto) for ponto in PONTOS.values()],
+            )

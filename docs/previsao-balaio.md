@@ -2,6 +2,14 @@
 
 O piloto usa o ponto recife-pe (-8,0476, -34,8770), fuso America/Recife e cobertura de até 20 km, dentro do município de Recife e da UF PE quando informada. O cadastro fica em src/previsao.py e é instalado no Neon. A previsão representa uma referência regional.
 
+## Etapas da pipeline
+
+- `Extract.previsao` consulta a Open-Meteo. `Extract.ler_lote_previsao` recupera a coleta exata do Atlas pelo ID do lote.
+- `Transform.transform_previsao` valida a estrutura, as unidades e o horizonte da coleta e monta o DataFrame horário.
+- `Load.load_previsao_mongo` grava ou reutiliza o lote bruto da janela. `Load.load_previsao_neon` publica o lote validado no Neon em uma transação.
+
+O Prefect coordena essas chamadas. O fluxo histórico utiliza as mesmas classes com seus métodos de histórico.
+
 ## Configuração
 
 No .env do Smart_City, configure PREVISAO_MONGODB_URI com uma credencial Atlas capaz de ler e inserir na coleção previsao_bruta_v1. PREVISAO_MONGODB_DB usa cidade_inteligente por padrão. Configure PREVISAO_NEON_WRITE_URL com a conexão de escrita do **mesmo banco** que contém historico_clima, com TLS. Use o .env.example como referência.
