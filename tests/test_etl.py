@@ -23,6 +23,18 @@ class ExtractTest(unittest.TestCase):
         self.assertIs(dados, get.return_value.json.return_value)
         conectar_atlas.assert_not_called()
 
+    def test_cidades_de_pernambuco_estao_cadastradas(self) -> None:
+        esperadas = {
+            "recife",
+            "olinda",
+            "jaboatao_dos_guararapes",
+            "caruaru",
+            "petrolina",
+            "garanhuns",
+        }
+        self.assertTrue(esperadas.issubset(Extract.CIDADES.keys()))
+        self.assertEqual(set(Extract.CIDADES_PERNAMBUCO), esperadas)
+
 
 class TransformTest(unittest.TestCase):
     def test_transforma_resposta_horaria(self) -> None:

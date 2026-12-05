@@ -135,6 +135,23 @@ class OrchestrationTest(unittest.TestCase):
         self.assertEqual(self.loader.load_mongo.call_args.args[2], "clima_brasilia")
         self.assertEqual(self.loader.load_neon.call_args.kwargs, {"cidade": "brasilia"})
 
+    def test_flow_multi_cidade_executa_todas_cidades_solicitadas(self):
+        state = orchestration.etl_cidades_flow(
+            cidades=["recife", "caruaru", "petrolina"],
+            data_inicio="2024-01-01",
+            data_fim="2024-01-07",
+            return_state=True,
+        )
+
+        self.assertTrue(state.is_completed())
+        self.assertEqual(state.result(), ["recife", "caruaru", "petrolina"])
+        cidades_extraidas = [call.args[0] for call in self.extractor.clima.call_args_list]
+        self.assertEqual(cidades_extraidas, ["recife", "caruaru", "petrolina"])
+        colecoes = [call.args[2] for call in self.loader.load_mongo.call_args_list]
+        self.assertEqual(
+            colecoes, ["clima_recife", "clima_caruaru", "clima_petrolina"]
+        )
+
     def test_retries_da_extracao_e_neon_nao_repetem_insercao_mongo(self):
         self.extractor.clima.side_effect = [TimeoutError("API indisponível"), self.api_data]
         self.loader.load_neon.side_effect = [ConnectionError("Neon indisponível"), None]
@@ -209,11 +226,26 @@ class OrchestrationTest(unittest.TestCase):
 
 class EntryPointTest(unittest.TestCase):
     def test_run_etl_chama_flow_apenas_como_script(self):
-        with patch.object(orchestration, "etl_clima_flow", new=MagicMock()) as flow:
+        with (
+            patch("sys.argv", ["run_etl.py"]),
+            patch.object(orchestration, "etl_clima_flow", new=MagicMock()) as flow,
+        ):
             runpy.run_module("run_etl", run_name="teste_importacao")
             flow.assert_not_called()
             runpy.run_module("run_etl", run_name="__main__")
             flow.assert_called_once_with()
+
+    def test_run_etl_flag_pernambuco_chama_flow_multi_cidade(self):
+        import run_etl
+
+        with patch.object(run_etl, "etl_cidades_flow", new=MagicMock()) as flow:
+            run_etl.main(["--pernambuco", "--inicio", "2024-01-01", "--fim", "2024-01-07"])
+            flow.assert_called_once()
+            kwargs = flow.call_args.kwargs
+            self.assertIn("caruaru", kwargs["cidades"])
+            self.assertIn("petrolina", kwargs["cidades"])
+            self.assertEqual(kwargs["data_inicio"], "2024-01-01")
+            self.assertEqual(kwargs["data_fim"], "2024-01-07")
 
 
 if __name__ == "__main__":

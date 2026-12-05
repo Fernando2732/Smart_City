@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 import pandas as pd
@@ -106,3 +107,54 @@ def etl_clima_flow(
         raise
 
     logger.info("Pipeline concluída: API -> MongoDB Atlas -> Transformação -> NeonDB.")
+
+
+@flow(
+    name="ETL Clima Pernambuco",
+    retries=0,
+    log_prints=True,
+    persist_result=False,
+)
+def etl_cidades_flow(
+    cidades: Sequence[str] | None = None,
+    data_inicio: str = "2024-01-01",
+    data_fim: str = "2024-01-07",
+) -> list[str]:
+    logger = get_run_logger()
+    lista_cidades = list(cidades) if cidades else list(Extract.CIDADES_PERNAMBUCO)
+    logger.info(
+        "Iniciando ETL para %s cidade(s): %s (%s a %s).",
+        len(lista_cidades),
+        ", ".join(lista_cidades),
+        data_inicio,
+        data_fim,
+    )
+
+    processadas: list[str] = []
+    for cidade in lista_cidades:
+        etl_clima_flow(cidade=cidade, data_inicio=data_inicio, data_fim=data_fim)
+        processadas.append(cidade)
+
+    logger.info(
+        "ETL multi-cidade concluída com sucesso para: %s.",
+        ", ".join(processadas),
+    )
+    return processadas
+
+
+def agendar_etl_pernambuco(
+    cron: str = "0 6 * * *",
+    cidades: Sequence[str] | None = None,
+    data_inicio: str = "2024-01-01",
+    data_fim: str = "2024-01-07",
+) -> None:
+    lista_cidades = list(cidades) if cidades else list(Extract.CIDADES_PERNAMBUCO)
+    etl_cidades_flow.serve(
+        name="etl-clima-pernambuco",
+        cron=cron,
+        parameters={
+            "cidades": lista_cidades,
+            "data_inicio": data_inicio,
+            "data_fim": data_fim,
+        },
+    )

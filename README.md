@@ -24,12 +24,12 @@ Os dados da API são gravados primeiro no Atlas. O pipeline recupera exatamente 
 - `src/load.py`: carrega dados brutos no Atlas e dados tratados no NeonDB;
 - `orchestration_prefect.py`: define as quatro tasks e o flow sequencial do Prefect;
 - `run_etl.py`: ponto de entrada que chama o flow;
-- `dashboard/app.py`: lê os dados tratados do Neon e apresenta filtros, gráfico e indicador;
+- `dashboard/app.py` e `dashboard/nothing_theme.py`: dashboard web inspirado no Nothing Weather, lendo os dados tratados do NeonDB;
 - `servidor.py`: expõe os dados tratados no Neon como ferramentas MCP;
 - `src/banco.py` e `src/assistente.py`: implementam as consultas ao Neon e a integração com o modelo;
 - `cliente_teste.py`: conecta ao servidor MCP pelo terminal para testar as ferramentas.
 
-As cidades cadastradas são `recife`, `sao_paulo`, `rio_de_janeiro` e `brasilia`. O exemplo executado usa Recife, de 1 a 7 de janeiro de 2024, totalizando 168 medições horárias.
+As cidades cadastradas incluem Pernambuco (`recife`, `olinda`, `jaboatao_dos_guararapes`, `caruaru`, `petrolina` e `garanhuns`) além das capitais `sao_paulo`, `rio_de_janeiro` e `brasilia`. O período padrão vai de 1 a 7 de janeiro de 2024, com 168 medições horárias por cidade.
 
 ## Requisitos
 
@@ -82,7 +82,17 @@ Não versionar o `.env`: ele contém as senhas dos dois bancos. Arquivos termina
 Com o ambiente ativo e as credenciais configuradas, rode o pipeline:
 
 ```powershell
+# Carga padrão (Recife)
 python run_etl.py
+
+# Carga completa das 6 cidades de Pernambuco
+python run_etl.py --pernambuco --inicio 2024-01-01 --fim 2024-01-07
+
+# Cidades específicas
+python run_etl.py --cidades recife caruaru petrolina --inicio 2024-01-01 --fim 2024-01-07
+
+# Agendamento recorrente com Prefect (cron diário às 06:00)
+python run_etl.py --pernambuco --agendar --cron "0 6 * * *"
 ```
 
 O console demonstra explicitamente as quatro etapas:
@@ -210,12 +220,15 @@ Após concluir a carga, execute na raiz de `Smart_City`:
 python -m streamlit run dashboard/app.py
 ```
 
-Abra o endereço local mostrado no terminal. O dashboard apresenta:
+Abra o endereço local mostrado no terminal. O dashboard web segue uma identidade visual inspirada no **Nothing Weather** (modo escuro minimalista, tipografia dot-matrix, ícones vetoriais em matriz de pontos e destaques em vermelho) e lê exclusivamente do NeonDB:
 
-- seleção entre as cidades efetivamente carregadas no Neon;
-- filtro por intervalo de datas;
-- temperatura média do período em `st.metric`, ignorando valores ausentes;
-- gráfico de temperatura por hora e tabela das medições.
+- seleção entre todas as cidades carregadas no Neon (incluindo as cidades de Pernambuco) e filtro por intervalo de datas;
+- card principal com temperatura, sensação térmica estimada, condição climática em matriz de pontos e barra dinâmica de alertas;
+- métricas circulares (máxima/mínima, umidade média, chuva acumulada, status, horas com chuva, amplitude térmica e pico de chuva);
+- faixas de últimas 12 horas e resumo diário;
+- gráficos interativos de temperatura, umidade e precipitação;
+- comparativo visual entre todas as cidades carregadas no mesmo período;
+- tabela filtrada com botão para baixar os dados em CSV e botão para atualizar o cache.
 
 As consultas ficam em cache por até 10 minutos. Se rodar o pipeline novamente e quiser ver imediatamente a atualização, interrompa o Streamlit com `Ctrl+C` e execute o comando novamente. Quando todas as temperaturas do período forem ausentes, o indicador mostra `Sem dados`.
 

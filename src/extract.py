@@ -14,7 +14,21 @@ class Extract:
         "rio_de_janeiro": {"latitude": -22.9068, "longitude": -43.1729},
         "recife": {"latitude": -8.0476, "longitude": -34.8770},
         "brasilia": {"latitude": -15.7801, "longitude": -47.9292},
+        "olinda": {"latitude": -8.0089, "longitude": -34.8553},
+        "jaboatao_dos_guararapes": {"latitude": -8.1128, "longitude": -35.0150},
+        "caruaru": {"latitude": -8.2833, "longitude": -35.9761},
+        "petrolina": {"latitude": -9.3891, "longitude": -40.5030},
+        "garanhuns": {"latitude": -8.8907, "longitude": -36.4966},
     }
+
+    CIDADES_PERNAMBUCO = (
+        "recife",
+        "olinda",
+        "jaboatao_dos_guararapes",
+        "caruaru",
+        "petrolina",
+        "garanhuns",
+    )
 
     def __init__(self) -> None:
         self.base_url = "https://archive-api.open-meteo.com/v1/archive"

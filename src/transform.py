@@ -11,14 +11,13 @@ class Transform:
 
         df = pd.DataFrame(dados_por_hora)
 
-        df.rename(
+        df = df.rename(
             columns={
                 "time": "data_hora",
                 "temperature_2m": "temperatura",
                 "relative_humidity_2m": "umidade",
-                "rain": "chuva"
-            },
-            inplace=True
+                "rain": "chuva",
+            }
         )
 
         df["data_hora"] = pd.to_datetime(df["data_hora"])
